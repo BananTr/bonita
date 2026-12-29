@@ -6,6 +6,9 @@ import '../../models/bead.dart';
 import '../../controllers/designer_controller.dart';
 import 'package:gal/gal.dart';
 import '../../services/bracelet_image_service.dart';
+import 'widgets/bracelet_grid.dart';
+import 'widgets/bead_palette.dart';
+
 class DesignerPage extends StatefulWidget {
   const DesignerPage({super.key});
 
@@ -53,13 +56,12 @@ class _DesignerPageState extends State<DesignerPage> {
 
   final RxBool isEraseMode = false.obs;
 
-  int? selectedCellIndex;
-
   final Set<int> _paintedCellsDuringDrag = {};
 
   Offset? _lastPaintPosition;
 
   static const double cellSize = 30;
+
   bool isMoveMode = false;
 
   int? _activePaintPointer;
@@ -310,8 +312,6 @@ class _DesignerPageState extends State<DesignerPage> {
                 return;
               }
 
-              selectedCellIndex = index;
-
               if (eraseMode) {
                 if (cell.bead != null) {
                   controller.clearBead(index);
@@ -543,6 +543,7 @@ class _DesignerPageState extends State<DesignerPage> {
       },
     );
   }
+
   void showSizeBottomSheet(
       BuildContext context,
       DesignerController controller,
@@ -1071,6 +1072,7 @@ class _DesignerPageState extends State<DesignerPage> {
       },
     );
   }
+
   Future<void> showBraceletPreview(
       DesignerController controller,
       ) async {
@@ -1194,7 +1196,12 @@ class _DesignerPageState extends State<DesignerPage> {
             mainAxisAlignment:
             MainAxisAlignment.center,
             children: [
-              buildColorSection(),
+              BeadPalette(
+                beads: beads,
+                selectedBeadForCell: selectedBeadForCell,
+                isEraseMode: isEraseMode,
+                getBeadColor: getBeadColor,
+              ),
             ],
           ),
 
@@ -1269,37 +1276,7 @@ class _DesignerPageState extends State<DesignerPage> {
               ),
             ],
           ),
-
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment<bool>(
-                  value: false,
-                  label: Text('Paint'),
-                  icon: Icon(Icons.brush),
-                ),
-                ButtonSegment<bool>(
-                  value: true,
-                  label: Text('Move'),
-                  icon: Icon(Icons.pan_tool_alt),
-                ),
-              ],
-              selected: {isMoveMode},
-              onSelectionChanged: (selection) {
-                setState(() {
-                  isMoveMode = selection.first;
-                });
-
-                _paintedCellsDuringDrag.clear();
-                _lastPaintPosition = null;
-                _activePaintPointer = null;
-              },
-            ),
-          ),
           const SizedBox(height: 12),
-
           ElevatedButton.icon(
             onPressed: () {
               showBraceletPreview(controller);
@@ -1308,7 +1285,14 @@ class _DesignerPageState extends State<DesignerPage> {
             label: const Text('Bracelet Preview'),
           ),
 
-          buildGrid(controller),
+          BraceletGrid(
+            controller: controller,
+            braceletSize: braceletSize,
+            selectedStitch: selectedStitch,
+            selectedBeadForCell: selectedBeadForCell,
+            isEraseMode: isEraseMode,
+            getBeadColor: getBeadColor,
+          ),
         ],
       ),
     );
