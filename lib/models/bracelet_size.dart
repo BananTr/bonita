@@ -9,7 +9,5 @@ class BraceletSize {
 }
 
 final braceletSizes = [
-  BraceletSize(rows: 7, columns: 60),
-  BraceletSize(rows: 9, columns: 80),
-  BraceletSize(rows: 11, columns: 100),
+  BraceletSize(rows: 90, columns: 9),
 ];

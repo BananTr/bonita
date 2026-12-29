@@ -1,5 +1,5 @@
 import 'bracelet_size.dart';
-import 'bracelet_pattern.dart';
+import 'bracelet/bracelet_pattern.dart';
 import 'clasp.dart';
 
 class Bracelet {

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-
+import 'package:flutter/gestures.dart';
 import '../../models/bracelet_size.dart';
 import '../../models/bead.dart';
 import '../../controllers/designer_controller.dart';
@@ -37,7 +37,9 @@ class _DesignerPageState extends State<DesignerPage> {
     ),
   ];
 
-  BraceletSize braceletSize = braceletSizes[1];
+  BraceletSize braceletSize = braceletSizes[0];
+
+  String selectedStitch = 'Peyote';
 
   final TextEditingController rowsController =
   TextEditingController();
@@ -52,7 +54,17 @@ class _DesignerPageState extends State<DesignerPage> {
 
   int? selectedCellIndex;
 
+  final Set<int> _paintedCellsDuringDrag = {};
+
+  Offset? _lastPaintPosition;
+
   static const double cellSize = 30;
+  bool isMoveMode = false;
+
+  int? _activePaintPointer;
+
+
+
 
   @override
   void initState() {
@@ -66,6 +78,7 @@ class _DesignerPageState extends State<DesignerPage> {
     controller.createPattern(
       null,
       braceletSize,
+      stitch: selectedStitch,
     );
   }
 
@@ -211,77 +224,260 @@ class _DesignerPageState extends State<DesignerPage> {
         ),
       ],
     );
-  }
-
-  Widget buildGrid(
+  }Widget buildGrid(
       DesignerController controller,
       ) {
     return Expanded(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final gridWidth =
-              braceletSize.rows * 34.0;
+          const spacing = 4.0;
+          final step = cellSize + spacing;
 
-          final containerWidth =
-          gridWidth < constraints.maxWidth
+          final pattern = controller.braceletPattern;
+
+          if (pattern == null) {
+            return const SizedBox();
+          }
+
+          final baseWidth =
+              braceletSize.columns * cellSize +
+                  (braceletSize.columns - 1) * spacing;
+
+          final baseHeight =
+              braceletSize.rows * cellSize +
+                  (braceletSize.rows - 1) * spacing;
+
+          final extraWidth =
+          selectedStitch == 'Brick'
+              ? cellSize / 2
+              : 0.0;
+
+          final extraHeight =
+          selectedStitch == 'Peyote'
+              ? cellSize / 2
+              : 0.0;
+
+          final boardWidth = baseWidth + extraWidth;
+          final boardHeight = baseHeight + extraHeight;
+
+          final availableWidth =
+          boardWidth < constraints.maxWidth
               ? constraints.maxWidth
-              : gridWidth;
+              : boardWidth;
 
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: containerWidth,
-              child: Center(
-                child: SizedBox(
-                  width: gridWidth,
-                  child: Obx(
-                        () => GridView.builder(
-                      gridDelegate:
-                      SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount:
-                        braceletSize.rows,
-                        mainAxisExtent: 30,
-                        childAspectRatio: 1,
-                        mainAxisSpacing: 4,
-                        crossAxisSpacing: 4,
-                      ),
-                      itemCount:
-                      controller.cells.length,
-                      itemBuilder:
-                          (context, index) {
-                        final cell =
-                        controller.cells[index];
+          // Paint one cell.
+          void paintCellAt(Offset position) {
+            final selectedBead = selectedBeadForCell.value;
+            final eraseMode = isEraseMode.value;
 
-                        return GestureDetector(
-                          onTap: () {
-                            selectedCellIndex =
-                                index;
+            if (!eraseMode && selectedBead == null) {
+              return;
+            }
 
-                            final selectedBead =
-                                selectedBeadForCell
-                                    .value;
+            for (int index = 0;
+            index < controller.cells.length;
+            index++) {
+              final cell = controller.cells[index];
 
-                            if (isEraseMode.value) {
-                              controller
-                                  .clearBead(index);
-                            } else if (
-                            selectedBead !=
-                                null) {
-                              controller.changeBead(
-                                index,
-                                selectedBead,
+              final x =
+                  cell.column * step +
+                      pattern.getXOffset(
+                        cell.row,
+                        cell.column,
+                        cellSize,
+                      );
+
+              final y =
+                  cell.row * step +
+                      pattern.getYOffset(
+                        cell.row,
+                        cell.column,
+                        cellSize,
+                      );
+
+              final isInsideCell =
+                  position.dx >= x &&
+                      position.dx < x + cellSize &&
+                      position.dy >= y &&
+                      position.dy < y + cellSize;
+
+              if (!isInsideCell) {
+                continue;
+              }
+
+              if (!_paintedCellsDuringDrag.add(index)) {
+                return;
+              }
+
+              selectedCellIndex = index;
+
+              if (eraseMode) {
+                if (cell.bead != null) {
+                  controller.clearBead(index);
+                }
+              } else if (cell.bead?.code != selectedBead!.code) {
+                controller.changeBead(
+                  index,
+                  selectedBead,
+                );
+              }
+
+              return;
+            }
+          }
+
+          // Paint continuously along the drag path.
+          void paintAlongPath(Offset currentPosition) {
+            final previousPosition = _lastPaintPosition;
+
+            if (previousPosition == null) {
+              paintCellAt(currentPosition);
+            } else {
+              final distance =
+                  (currentPosition - previousPosition).distance;
+
+              final steps =
+              (distance / (cellSize / 2)).ceil();
+
+              for (int i = 1; i <= steps; i++) {
+                final progress = i / steps;
+
+                final point = Offset(
+                  previousPosition.dx +
+                      (currentPosition.dx -
+                          previousPosition.dx) *
+                          progress,
+                  previousPosition.dy +
+                      (currentPosition.dy -
+                          previousPosition.dy) *
+                          progress,
+                );
+
+                paintCellAt(point);
+              }
+            }
+
+            _lastPaintPosition = currentPosition;
+          }
+
+          void stopPainting() {
+            _paintedCellsDuringDrag.clear();
+            _lastPaintPosition = null;
+            _activePaintPointer = null;
+          }
+
+          const scrollPhysics = ClampingScrollPhysics();
+
+          final activePhysics = isMoveMode
+              ? scrollPhysics
+              : const NeverScrollableScrollPhysics();
+
+          return ScrollConfiguration(
+            behavior: const MaterialScrollBehavior().copyWith(
+              dragDevices: {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.trackpad,
+                PointerDeviceKind.stylus,
+              },
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: activePhysics,
+              child: SizedBox(
+                width: availableWidth,
+                child: Center(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.vertical,
+                    physics: activePhysics,
+                    child: SizedBox(
+                      width: boardWidth,
+                      height: boardHeight,
+                      child: Listener(
+                        behavior: HitTestBehavior.opaque,
+
+                        onPointerDown: (event) {
+                          if (isMoveMode) return;
+
+                          // Mouse: require left button.
+                          if (event.kind == PointerDeviceKind.mouse &&
+                              (event.buttons & kPrimaryButton) == 0) {
+                            return;
+                          }
+
+                          _activePaintPointer = event.pointer;
+
+                          _paintedCellsDuringDrag.clear();
+                          _lastPaintPosition = null;
+
+                          paintAlongPath(event.localPosition);
+                        },
+
+                        onPointerMove: (event) {
+                          if (isMoveMode) return;
+
+                          if (_activePaintPointer != event.pointer) {
+                            return;
+                          }
+
+                          // Stop if the mouse left button was released.
+                          if (event.kind == PointerDeviceKind.mouse &&
+                              (event.buttons & kPrimaryButton) == 0) {
+                            stopPainting();
+                            return;
+                          }
+
+                          paintAlongPath(event.localPosition);
+                        },
+
+                        onPointerUp: (event) {
+                          if (_activePaintPointer == event.pointer) {
+                            stopPainting();
+                          }
+                        },
+
+                        onPointerCancel: (event) {
+                          if (_activePaintPointer == event.pointer) {
+                            stopPainting();
+                          }
+                        },
+
+                        child: Obx(
+                              () => Stack(
+                            children: controller.cells.map((cell) {
+                              final x =
+                                  cell.column * step +
+                                      pattern.getXOffset(
+                                        cell.row,
+                                        cell.column,
+                                        cellSize,
+                                      );
+
+                              final y =
+                                  cell.row * step +
+                                      pattern.getYOffset(
+                                        cell.row,
+                                        cell.column,
+                                        cellSize,
+                                      );
+
+                              return Positioned(
+                                left: x,
+                                top: y,
+                                child: Container(
+                                  width: cellSize,
+                                  height: cellSize,
+                                  color: cell.bead == null
+                                      ? Colors.grey
+                                      : getBeadColor(
+                                    cell.bead!.colorName,
+                                  ),
+                                ),
                               );
-                            }
-                          },
-                          child: Container(
-                            color: cell.bead == null
-                                ? Colors.grey
-                                : getBeadColor(
-                              cell.bead!.colorName,
-                            ),
+                            }).toList(),
                           ),
-                        );
-                      },
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -293,6 +489,59 @@ class _DesignerPageState extends State<DesignerPage> {
     );
   }
 
+  void showStitchBottomSheet(
+      BuildContext context,
+      DesignerController controller,
+      ) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return Container(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Stitch Type',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              ...[
+                'Square',
+                'Loom',
+                'Brick',
+                'Peyote',
+              ].map((stitch) {
+                return ListTile(
+                  title: Text(stitch),
+                  trailing: selectedStitch == stitch
+                      ? const Icon(Icons.check)
+                      : null,
+                  onTap: () {
+                    setState(() {
+                      selectedStitch = stitch;
+                    });
+
+                    controller.setPattern(
+                      stitch,
+                      braceletSize,
+                    );
+
+                    Navigator.pop(context);
+                  },
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+  }
   void showSizeBottomSheet(
       BuildContext context,
       DesignerController controller,
@@ -400,15 +649,17 @@ class _DesignerPageState extends State<DesignerPage> {
                     return;
                   }
 
-                  braceletSize =
-                      BraceletSize(
-                        rows: rows,
-                        columns: columns,
-                      );
+                  setState(() {
+                    braceletSize = BraceletSize(
+                      rows: rows,
+                      columns: columns,
+                    );
+                  });
 
                   controller.createPattern(
                     null,
                     braceletSize,
+                    stitch: selectedStitch,
                   );
 
                   selectedBeadForCell.value =
@@ -642,6 +893,183 @@ class _DesignerPageState extends State<DesignerPage> {
       },
     );
   }
+  void showWrittenInstructionsBottomSheet(
+      BuildContext context,
+      DesignerController controller,
+      ) {
+    final instructions = controller.getWrittenInstructions();
+
+    if (instructions.isEmpty) {
+      showModalBottomSheet(
+        context: context,
+        builder: (context) {
+          return const SizedBox(
+            height: 200,
+            child: Center(
+              child: Text('No written instructions'),
+            ),
+          );
+        },
+      );
+
+      return;
+    }
+
+    const double rowLabelWidth = 70;
+    const double cellWidth = 82;
+    const double cellHeight = 82;
+
+    final maxColumns = instructions
+        .map((instruction) => instruction.beads.length)
+        .reduce(
+          (a, b) => a > b ? a : b,
+    );
+
+    final tableWidth =
+        rowLabelWidth + (maxColumns * cellWidth);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return SizedBox(
+          height: MediaQuery.of(context).size.height * 0.85,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.vertical,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: tableWidth,
+                child: Table(
+                  border: TableBorder.all(
+                    color: Colors.grey.shade300,
+                  ),
+                  columnWidths: {
+                    0: const FixedColumnWidth(
+                      rowLabelWidth,
+                    ),
+                    for (int i = 1; i <= maxColumns; i++)
+                      i: const FixedColumnWidth(
+                        cellWidth,
+                      ),
+                  },
+                  children: [
+                    TableRow(
+                      children: [
+                        const SizedBox(
+                          height: 40,
+                          child: Center(
+                            child: Text(
+                              'Row',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        ...List.generate(
+                          maxColumns,
+                              (index) => SizedBox(
+                            height: 40,
+                            child: Center(
+                              child: Text(
+                                '${index + 1}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    ...instructions.map(
+                          (instruction) {
+                        return TableRow(
+                          children: [
+                            SizedBox(
+                              height: cellHeight,
+                              child: Center(
+                                child: Text(
+                                  '${instruction.row}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            ...List.generate(
+                              maxColumns,
+                                  (columnIndex) {
+                                final bead =
+                                columnIndex <
+                                    instruction.beads.length
+                                    ? instruction
+                                    .beads[columnIndex]
+                                    : null;
+
+                                if (bead == null) {
+                                  return const SizedBox(
+                                    height: cellHeight,
+                                    child: Center(
+                                      child: Text('-'),
+                                    ),
+                                  );
+                                }
+
+                                return SizedBox(
+                                  height: cellHeight,
+                                  child: Column(
+                                    mainAxisAlignment:
+                                    MainAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        width: 28,
+                                        height: 28,
+                                        color: getBeadColor(
+                                          bead.colorName,
+                                        ),
+                                      ),
+
+                                      const SizedBox(height: 4),
+
+                                      Text(
+                                        bead.name,
+                                        maxLines: 1,
+                                        overflow:
+                                        TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                        ),
+                                      ),
+
+                                      Text(
+                                        bead.code,
+                                        style: const TextStyle(
+                                          fontSize: 9,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -675,8 +1103,7 @@ class _DesignerPageState extends State<DesignerPage> {
           const SizedBox(height: 16),
 
           Row(
-            mainAxisAlignment:
-            MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               ElevatedButton(
                 onPressed: () {
@@ -687,6 +1114,39 @@ class _DesignerPageState extends State<DesignerPage> {
                 },
                 child: const Text(
                   'Bracelet Size',
+                ),
+              ),
+
+              const SizedBox(width: 12),
+
+              ElevatedButton(
+                onPressed: () {
+                  showStitchBottomSheet(
+                    context,
+                    controller,
+                  );
+                },
+                child: Text(
+                  selectedStitch,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ElevatedButton(
+                onPressed: () {
+                  showWrittenInstructionsBottomSheet(
+                    context,
+                    controller,
+                  );
+                },
+                child: const Text(
+                  'Written Instructions',
                 ),
               ),
 
@@ -707,10 +1167,38 @@ class _DesignerPageState extends State<DesignerPage> {
           ),
 
           const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('Paint'),
+                  icon: Icon(Icons.brush),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Move'),
+                  icon: Icon(Icons.pan_tool_alt),
+                ),
+              ],
+              selected: {isMoveMode},
+              onSelectionChanged: (selection) {
+                setState(() {
+                  isMoveMode = selection.first;
+                });
+
+                _paintedCellsDuringDrag.clear();
+                _lastPaintPosition = null;
+                _activePaintPointer = null;
+              },
+            ),
+          ),
 
           buildGrid(controller),
         ],
       ),
     );
+
   }
 }
