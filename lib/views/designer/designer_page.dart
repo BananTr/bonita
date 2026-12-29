@@ -155,47 +155,6 @@ class _DesignerPageState extends State<DesignerPage> {
     );
   }
 
-  Widget buildColorSection() {
-    return Obx(
-          () => Row(
-        children: [
-          ...beads.map(
-                (bead) => Padding(
-              padding:
-              const EdgeInsets.only(right: 12),
-              child: buildBeadButton(bead),
-            ),
-          ),
-
-          GestureDetector(
-            onTap: () {
-              isEraseMode.value = true;
-            },
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: isEraseMode.value
-                    ? Colors.grey.shade600
-                    : Colors.grey.shade300,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isEraseMode.value
-                      ? Colors.black
-                      : Colors.grey,
-                  width: 3,
-                ),
-              ),
-              child: const Icon(
-                Icons.clear,
-                size: 22,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget buildInfoSection(
       DesignerController controller,
