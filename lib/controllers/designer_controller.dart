@@ -85,18 +85,6 @@ class DesignerController extends GetxController {
     cells.refresh();
   }
 
-  int countBeads(String code) {
-    int count = 0;
-
-    for (final cell in cells) {
-      if (cell.bead?.code == code) {
-        count++;
-      }
-    }
-
-    return count;
-  }
-
   int getTotalBeads() {
     int total = 0;
 
@@ -127,15 +115,31 @@ class DesignerController extends GetxController {
 
     return braceletPattern!.getWrittenInstructions();
   }
+
+  double getBeadCostFor(String code, double price) {
+    final count = getBeadCount(code);
+
+    return pricingService.calculateBeadCost(
+      count,
+      price,
+    );
+  }
+
   double getBeadCost() {
     double total = 0;
 
     for (final cell in cells) {
-      if (cell.bead != null) {
-        total += cell.bead!.price;
+      final bead = cell.bead;
+
+      if (bead != null) {
+        total += pricingService.calculateBeadCost(
+          1,
+          bead.price,
+        );
       }
     }
 
     return total;
   }
 }
+
